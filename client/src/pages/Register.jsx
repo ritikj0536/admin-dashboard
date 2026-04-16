@@ -79,7 +79,6 @@ const Register = () => {
   const [name, setName]         = useState("");
   const [email, setEmail]       = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole]         = useState("user");
   const [loading, setLoading]   = useState(false);
   const navigate = useNavigate();
 
@@ -90,7 +89,7 @@ const Register = () => {
     setLoading(true);
     const toastId = toast.loading("Creating your account...");
     try {
-      await API.post("/auth/register", { name, email, password, role });
+      await API.post("/auth/register", { name, email, password });
       toast.success("Account created! Please sign in. 🎉", { id: toastId });
       setTimeout(() => navigate("/"), 1000);
     } catch (err) {
@@ -152,17 +151,17 @@ const Register = () => {
               <label style={lbl}>Password</label>
               <input className="input-field" type="password" placeholder="Min. 6 characters" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
             </div>
-            <div style={{ marginBottom: "26px" }}>
-              <label style={lbl}>Role</label>
-              <div style={{ display: "flex", gap: "10px" }}>
-                {["user", "admin"].map(r => (
-                  <button key={r} type="button"
-                    className={`role-option${role === r ? " active" : ""}`}
-                    onClick={() => setRole(r)}>
-                    {r === "user" ? "👤 User" : "🛡 Admin"}
-                  </button>
-                ))}
-              </div>
+            <div style={{
+              marginBottom: "22px",
+              background: "rgba(99,102,241,0.08)",
+              border: "1px solid rgba(99,102,241,0.2)",
+              borderRadius: "10px",
+              padding: "12px 14px",
+              fontSize: "12px",
+              color: "#94a3b8",
+              lineHeight: "1.5",
+            }}>
+              ℹ️ New accounts start as <strong style={{ color: "#c7d2fe" }}>User</strong>. An admin can promote you later.
             </div>
             <button type="submit" className="btn-submit" disabled={loading}>
               {loading ? "Creating account…" : "Create Account →"}

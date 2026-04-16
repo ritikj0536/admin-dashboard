@@ -10,27 +10,31 @@ const {
   updateTaskStatus,
   deleteTask,
   getUsers,
-  updateUserRole
+  updateUserRole,
 } = require("../controllers/taskController");
 
+const {
+  createTaskValidation,
+  updateStatusValidation,
+  updateRoleValidation,
+  mongoIdValidation,
+} = require("../validators/taskValidator");
 
-// Get users
+// All task routes require auth
 router.get("/users", protect, adminOnly, getUsers);
 
-// Create Task (Admin Only)
-router.post("/", protect, adminOnly, createTask);
-
-// Get All Tasks (Logged In Users)
+router.post("/", protect, adminOnly, createTaskValidation, createTask);
 router.get("/", protect, getTasks);
+router.put("/:id", protect, updateStatusValidation, updateTaskStatus);
+router.delete("/:id", protect, adminOnly, mongoIdValidation, deleteTask);
 
-// Update Task Status
-router.put("/:id", protect, updateTaskStatus);
-
-// Delete task
-router.delete("/:id",protect,adminOnly,deleteTask)
-
-// change role //
-router.put("/users/:id/role", protect, adminOnly, updateUserRole);
-
+// User role management
+router.put(
+  "/users/:id/role",
+  protect,
+  adminOnly,
+  updateRoleValidation,
+  updateUserRole
+);
 
 module.exports = router;

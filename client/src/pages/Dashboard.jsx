@@ -129,6 +129,7 @@ const Dashboard = () => {
 
   const [tasks, setTasks]             = useState([]);
   const [users, setUsers]             = useState([]);
+  const [activities, setActivities]   = useState([]);
   const [role, setRole]               = useState("");
   const [userName, setUserName]       = useState("");
   const [profileOpen, setProfileOpen] = useState(false);
@@ -160,6 +161,7 @@ const Dashboard = () => {
     setRole(decoded.role);
     setUserName(decoded.name || decoded.username || decoded.email?.split("@")[0] || "User");
     fetchTasks();
+    fetchActivities();
     if (decoded.role === "admin") fetchUsers();
   }, []);
 
@@ -173,12 +175,31 @@ const Dashboard = () => {
   }, [notifOpen]);
 
   const fetchTasks = async () => {
-    try { const r = await API.get("/tasks"); setTasks(r.data); setLoading(false); }
+    try { const r = await API.get("/tasks"); setTasks(r.data.data); setLoading(false); }
     catch (e) { console.log(e); }
   };
   const fetchUsers = async () => {
-    try { const r = await API.get("/tasks/users"); setUsers(r.data); }
+    try { const r = await API.get("/tasks/users"); setUsers(r.data.data); }
     catch (e) { console.log(e); }
+  };
+  const fetchActivities = async () => {
+    try { const r = await API.get("/activities?limit=30"); setActivities(r.data.data); }
+    catch (e) { console.log(e); }
+  };
+
+  // Logout: revoke refresh token on server, clear local storage, redirect
+  const handleLogout = async () => {
+    const refreshToken = localStorage.getItem("refreshToken");
+    try {
+      if (refreshToken) {
+        await API.post("/auth/logout", { refreshToken });
+      }
+    } catch (e) {
+      // ignore - we still want to log out locally
+      console.log("Logout API failed, logging out locally anyway");
+    }
+    localStorage.clear();
+    navigate("/");
   };
   const handleCreateTask = async () => {
     if (!title || !description) { toast.error("Title and description required"); return; }
@@ -188,6 +209,7 @@ const Dashboard = () => {
       await API.post("/tasks", { title, description, assignedTo, priority, dueDate });
       setTitle(""); setDescription(""); setAssignedTo(""); setPriority("medium"); setDueDate("");
       fetchTasks();
+      fetchActivities();
       toast.success("Task created! ✅", { id: toastId });
     } catch (e) { toast.error("Failed to create task", { id: toastId }); console.log(e); }
   };
@@ -199,7 +221,7 @@ const Dashboard = () => {
           <button onClick={async () => {
             toast.dismiss(t.id);
             const toastId = toast.loading("Deleting...");
-            try { await API.delete(`/tasks/${id}`); fetchTasks(); toast.success("Task deleted", { id: toastId }); }
+            try { await API.delete(`/tasks/${id}`); fetchTasks(); fetchActivities(); toast.success("Task deleted", { id: toastId }); }
             catch (e) { toast.error("Failed to delete", { id: toastId }); }
           }} style={{ padding: "5px 14px", background: "#ef4444", color: "#fff", border: "none", borderRadius: "6px", cursor: "pointer", fontWeight: 600, fontSize: "13px" }}>
             Delete
@@ -213,13 +235,13 @@ const Dashboard = () => {
   };
   const handleStatus = async (id, status) => {
     const toastId = toast.loading("Updating...");
-    try { await API.put(`/tasks/${id}`, { status }); fetchTasks(); toast.success(`Marked as ${status}! ✓`, { id: toastId }); }
+    try { await API.put(`/tasks/${id}`, { status }); fetchTasks(); fetchActivities(); toast.success(`Marked as ${status}! ✓`, { id: toastId }); }
     catch (e) { toast.error("Update failed", { id: toastId }); console.log(e); }
   };
   const startEdit = (t) => { setEditingTask(t._id); setEditTitle(t.title); setEditDesc(t.description); };
   const saveEdit = async () => {
     const toastId = toast.loading("Saving changes...");
-    try { await API.put(`/tasks/${editingTask}`, { title: editTitle, description: editDesc }); setEditingTask(null); fetchTasks(); toast.success("Task updated! ✏", { id: toastId }); }
+    try { await API.put(`/tasks/${editingTask}`, { title: editTitle, description: editDesc }); setEditingTask(null); fetchTasks(); fetchActivities(); toast.success("Task updated! ✏", { id: toastId }); }
     catch (e) { toast.error("Failed to save", { id: toastId }); console.log(e); }
   };
 
@@ -591,7 +613,7 @@ const Dashboard = () => {
           </div>
           <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: "18px" }}>
             <div style={{ fontSize: "12px", fontWeight: 700, color: T.red, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "12px" }}>Danger Zone</div>
-            <button onClick={() => { localStorage.removeItem("token"); navigate("/"); }} className="btn-danger"
+            <button onClick={handleLogout} className="btn-danger"
               style={{ padding: "9px 22px", background: T.redSoft, color: T.red, border: `1px solid rgba(239,68,68,0.25)`, borderRadius: "9px", fontSize: "13px", fontWeight: 600, cursor: "pointer" }}>
               🚪 Sign Out
             </button>
@@ -601,7 +623,7 @@ const Dashboard = () => {
         {role === "admin" && (
           <div style={{ ...card, padding: "24px 28px" }}>
             <div style={{ fontSize: "13px", fontWeight: 700, color: T.textPrimary, marginBottom: "4px" }}>User Management</div>
-            <div style={{ fontSize: "13px", color: T.textMuted, marginBottom: "18px" }}>Remove users who are no longer part of the team</div>
+            <div style={{ fontSize: "13px", color: T.textMuted, marginBottom: "18px" }}>Promote users to admin, demote admins back to user, or remove them from the team</div>
             {users.length === 0 ? (
               <div style={{ textAlign: "center", padding: "30px", color: T.textMuted }}>No users found</div>
             ) : (
@@ -609,6 +631,8 @@ const Dashboard = () => {
                 {users.map((u, i) => {
                   const colors   = [T.accent, "#8b5cf6", T.blue, T.green, T.amber];
                   const initials = u.name?.split(" ").map(n => n[0]).join("").toUpperCase().slice(0,2);
+                  const currentUserId = JSON.parse(localStorage.getItem("user") || "{}")?.id;
+                  const isSelf = currentUserId && String(u._id) === String(currentUserId);
                   return (
                     <div key={u._id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "13px 16px", background: T.bg, borderRadius: "12px", border: `1px solid ${T.border}` }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
@@ -616,35 +640,96 @@ const Dashboard = () => {
                           {initials || "?"}
                         </div>
                         <div>
-                          <div style={{ fontSize: "14px", fontWeight: 600, color: T.textPrimary }}>{u.name}</div>
-                          <div style={{ fontSize: "12px", color: T.textMuted, textTransform: "capitalize" }}>{u.role}</div>
+                          <div style={{ fontSize: "14px", fontWeight: 600, color: T.textPrimary, display: "flex", alignItems: "center", gap: "8px" }}>
+                            {u.name}
+                            {isSelf && <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 7px", borderRadius: "6px", background: T.accentSoft, color: T.accent }}>YOU</span>}
+                          </div>
+                          <div style={{ fontSize: "12px", marginTop: "2px" }}>
+                            <span style={{ fontWeight: 600, padding: "2px 8px", borderRadius: "6px", background: u.role === "admin" ? T.accentSoft : T.surfaceHi, color: u.role === "admin" ? T.accent : T.textSub, textTransform: "capitalize" }}>
+                              {u.role === "admin" ? "🛡 Admin" : "👤 User"}
+                            </span>
+                          </div>
                         </div>
                       </div>
-                      <button className="del-btn"
-                        onClick={() => {
-                          toast((t) => (
-                            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                              <div style={{ fontWeight: 600 }}>Remove "{u.name}"?</div>
-                              <div style={{ fontSize: "12px", color: "#94a3b8" }}>This action cannot be undone.</div>
-                              <div style={{ display: "flex", gap: "8px" }}>
-                                <button onClick={async () => {
-                                  toast.dismiss(t.id);
-                                  const toastId = toast.loading("Removing user...");
-                                  try { await API.delete(`/auth/users/${u._id}`); fetchUsers(); toast.success(`${u.name} removed`, { id: toastId }); }
-                                  catch (e) { toast.error("Delete failed", { id: toastId }); console.log(e); }
-                                }} style={{ padding: "5px 14px", background: "#ef4444", color: "#fff", border: "none", borderRadius: "6px", cursor: "pointer", fontWeight: 600, fontSize: "13px" }}>
-                                  Remove
-                                </button>
-                                <button onClick={() => toast.dismiss(t.id)} style={{ padding: "5px 14px", background: "#1e293b", color: "#94a3b8", border: "none", borderRadius: "6px", cursor: "pointer", fontSize: "13px" }}>
-                                  Cancel
-                                </button>
-                              </div>
-                            </div>
-                          ), { duration: 5000, style: { background: "#111827", color: "#f1f5f9", border: "1px solid rgba(255,255,255,0.08)" } });
-                        }}
-                        style={{ padding: "6px 16px", borderRadius: "8px", border: `1px solid rgba(239,68,68,0.25)`, background: T.redSoft, color: T.red, fontSize: "12px", fontWeight: 600, cursor: "pointer", transition: "all 0.15s" }}>
-                        🗑 Remove
-                      </button>
+                      <div style={{ display: "flex", gap: "8px" }}>
+                        {/* Promote / Demote button — not allowed on self */}
+                        {!isSelf && (
+                          <button
+                            onClick={() => {
+                              const newRole = u.role === "admin" ? "user" : "admin";
+                              const actionLabel = newRole === "admin" ? "Promote to Admin" : "Demote to User";
+                              toast((t) => (
+                                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                                  <div style={{ fontWeight: 600 }}>{actionLabel}?</div>
+                                  <div style={{ fontSize: "12px", color: "#94a3b8" }}>
+                                    Change <strong>{u.name}</strong>'s role from <strong>{u.role}</strong> to <strong>{newRole}</strong>.
+                                  </div>
+                                  <div style={{ display: "flex", gap: "8px" }}>
+                                    <button onClick={async () => {
+                                      toast.dismiss(t.id);
+                                      const toastId = toast.loading("Updating role...");
+                                      try {
+                                        await API.put(`/tasks/users/${u._id}/role`, { role: newRole });
+                                        fetchUsers();
+                                        fetchActivities();
+                                        toast.success(`${u.name} is now ${newRole}`, { id: toastId });
+                                      } catch (e) {
+                                        toast.error(e.response?.data?.message || "Role update failed", { id: toastId });
+                                        console.log(e);
+                                      }
+                                    }} style={{ padding: "5px 14px", background: T.accent, color: "#fff", border: "none", borderRadius: "6px", cursor: "pointer", fontWeight: 600, fontSize: "13px" }}>
+                                      Confirm
+                                    </button>
+                                    <button onClick={() => toast.dismiss(t.id)} style={{ padding: "5px 14px", background: "#1e293b", color: "#94a3b8", border: "none", borderRadius: "6px", cursor: "pointer", fontSize: "13px" }}>
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </div>
+                              ), { duration: 6000, style: { background: "#111827", color: "#f1f5f9", border: "1px solid rgba(255,255,255,0.08)" } });
+                            }}
+                            style={{
+                              padding: "6px 14px",
+                              borderRadius: "8px",
+                              border: `1px solid ${u.role === "admin" ? "rgba(245,158,11,0.3)" : "rgba(99,102,241,0.3)"}`,
+                              background: u.role === "admin" ? T.amberSoft : T.accentSoft,
+                              color: u.role === "admin" ? T.amber : T.accent,
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              transition: "all 0.15s"
+                            }}>
+                            {u.role === "admin" ? "⬇ Demote" : "⬆ Promote"}
+                          </button>
+                        )}
+                        {/* Remove button — not allowed on self */}
+                        {!isSelf && (
+                          <button className="del-btn"
+                            onClick={() => {
+                              toast((t) => (
+                                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                                  <div style={{ fontWeight: 600 }}>Remove "{u.name}"?</div>
+                                  <div style={{ fontSize: "12px", color: "#94a3b8" }}>This action cannot be undone.</div>
+                                  <div style={{ display: "flex", gap: "8px" }}>
+                                    <button onClick={async () => {
+                                      toast.dismiss(t.id);
+                                      const toastId = toast.loading("Removing user...");
+                                      try { await API.delete(`/auth/users/${u._id}`); fetchUsers(); fetchActivities(); toast.success(`${u.name} removed`, { id: toastId }); }
+                                      catch (e) { toast.error("Delete failed", { id: toastId }); console.log(e); }
+                                    }} style={{ padding: "5px 14px", background: "#ef4444", color: "#fff", border: "none", borderRadius: "6px", cursor: "pointer", fontWeight: 600, fontSize: "13px" }}>
+                                      Remove
+                                    </button>
+                                    <button onClick={() => toast.dismiss(t.id)} style={{ padding: "5px 14px", background: "#1e293b", color: "#94a3b8", border: "none", borderRadius: "6px", cursor: "pointer", fontSize: "13px" }}>
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </div>
+                              ), { duration: 5000, style: { background: "#111827", color: "#f1f5f9", border: "1px solid rgba(255,255,255,0.08)" } });
+                            }}
+                            style={{ padding: "6px 14px", borderRadius: "8px", border: `1px solid rgba(239,68,68,0.25)`, background: T.redSoft, color: T.red, fontSize: "12px", fontWeight: 600, cursor: "pointer", transition: "all 0.15s" }}>
+                            🗑 Remove
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -652,6 +737,78 @@ const Dashboard = () => {
             )}
           </div>
         )}
+
+        {/* ── Activity Timeline ── */}
+        <div style={{ ...card, padding: "24px 28px", marginTop: "20px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px" }}>
+            <div>
+              <div style={{ fontSize: "13px", fontWeight: 700, color: T.textPrimary, marginBottom: "4px" }}>
+                {role === "admin" ? "Activity Timeline" : "My Activity"}
+              </div>
+              <div style={{ fontSize: "13px", color: T.textMuted }}>
+                {role === "admin" ? "Recent actions across the workspace" : "Your recent actions"}
+              </div>
+            </div>
+            <button
+              onClick={fetchActivities}
+              style={{ padding: "6px 14px", borderRadius: "8px", border: `1px solid ${T.border}`, background: T.bg, color: T.textSub, fontSize: "12px", fontWeight: 600, cursor: "pointer", transition: "all 0.15s" }}
+              onMouseEnter={e => { e.target.style.borderColor = T.accent; e.target.style.color = T.accent; }}
+              onMouseLeave={e => { e.target.style.borderColor = T.border; e.target.style.color = T.textSub; }}>
+              ↻ Refresh
+            </button>
+          </div>
+
+          {activities.length === 0 ? (
+            <div style={{ textAlign: "center", padding: "40px", color: T.textMuted, fontSize: "13px" }}>
+              No activity yet
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px", maxHeight: "450px", overflowY: "auto", paddingRight: "4px" }}>
+              {activities.map((a) => {
+                // Icon + color mapping for each action type
+                const iconMap = {
+                  "user.register":      { icon: "👤", color: T.blue,   bg: T.blueSoft },
+                  "user.login":         { icon: "🔓", color: T.green,  bg: T.greenSoft },
+                  "user.logout":        { icon: "🔒", color: T.textMuted, bg: T.surfaceHi },
+                  "user.role_changed":  { icon: "🛡", color: T.accent, bg: T.accentSoft },
+                  "user.deleted":       { icon: "🗑", color: T.red,    bg: T.redSoft },
+                  "task.created":       { icon: "✦", color: T.accent, bg: T.accentSoft },
+                  "task.updated":       { icon: "✏", color: T.amber,  bg: T.amberSoft },
+                  "task.status_changed":{ icon: "◐", color: T.blue,   bg: T.blueSoft },
+                  "task.deleted":       { icon: "🗑", color: T.red,    bg: T.redSoft },
+                };
+                const style = iconMap[a.action] || { icon: "•", color: T.textMuted, bg: T.surfaceHi };
+
+                // Relative time
+                const diff = Date.now() - new Date(a.createdAt).getTime();
+                const mins = Math.floor(diff / 60000);
+                const hours = Math.floor(diff / 3600000);
+                const days = Math.floor(diff / 86400000);
+                const timeAgo =
+                  mins < 1 ? "just now" :
+                  mins < 60 ? `${mins}m ago` :
+                  hours < 24 ? `${hours}h ago` :
+                  days < 7 ? `${days}d ago` :
+                  new Date(a.createdAt).toLocaleDateString();
+
+                return (
+                  <div key={a._id} style={{ display: "flex", alignItems: "flex-start", gap: "12px", padding: "12px 14px", background: T.bg, borderRadius: "10px", border: `1px solid ${T.border}` }}>
+                    <div style={{ width: "32px", height: "32px", borderRadius: "50%", background: style.bg, color: style.color, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "14px", flexShrink: 0 }}>
+                      {style.icon}
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: "13px", color: T.textPrimary, lineHeight: "1.5" }}>{a.message}</div>
+                      <div style={{ fontSize: "11px", color: T.textMuted, marginTop: "3px", display: "flex", alignItems: "center", gap: "8px" }}>
+                        <span>{timeAgo}</span>
+                        {a.actorRole === "admin" && <span style={{ fontSize: "9px", padding: "1px 6px", borderRadius: "4px", background: T.accentSoft, color: T.accent, fontWeight: 600 }}>ADMIN</span>}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
     );
   };
@@ -728,7 +885,7 @@ const Dashboard = () => {
                     </div>
                   ))}
                 </div>
-                <button onClick={() => { localStorage.removeItem("token"); navigate("/"); }}
+                <button onClick={handleLogout}
                   style={{ width: "100%", padding: "8px", background: T.redSoft, color: T.red, border: `1px solid rgba(239,68,68,0.2)`, borderRadius: "8px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
                   🚪 Sign Out
                 </button>
@@ -833,7 +990,7 @@ const Dashboard = () => {
                   )}
                 </div>
               )}
-              <button onClick={() => { localStorage.removeItem("token"); navigate("/"); }}
+              <button onClick={handleLogout}
                 style={{ padding: "8px 18px", borderRadius: "10px", border: `1px solid rgba(239,68,68,0.25)`, background: T.redSoft, color: T.red, fontWeight: 600, fontSize: "13px", cursor: "pointer", transition: "all 0.15s" }}
                 onMouseEnter={e => { e.target.style.background = T.red; e.target.style.color = "#fff"; }}
                 onMouseLeave={e => { e.target.style.background = T.redSoft; e.target.style.color = T.red; }}>

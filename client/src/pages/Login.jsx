@@ -70,7 +70,13 @@ const Login = () => {
     const toastId = toast.loading("Signing in...");
     try {
       const res = await API.post("/auth/login", { email, password });
-      localStorage.setItem("token", res.data.token);
+
+      // new backend response: { success, message, data: { token, refreshToken, user } }
+      const { token, refreshToken, user } = res.data.data;
+      localStorage.setItem("token", token);
+      localStorage.setItem("refreshToken", refreshToken);
+      localStorage.setItem("user", JSON.stringify(user));
+
       toast.success("Welcome back! 👋", { id: toastId });
       setTimeout(() => navigate("/dashboard"), 800);
     } catch (err) {
